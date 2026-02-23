@@ -21,12 +21,12 @@
 ###############################################################################
 
 SHELL = /bin/sh
-CPP=clang++
-CPPFLAGS = -O3
-LFLAGS = -O3
+CPP=/opt/homebrew/opt/llvm/bin/clang++
+CPPFLAGS = -O3 -fopenmp
+LFLAGS = -O3 -fopenmp -L/opt/homebrew/opt/llvm/lib
 
 # Replace firstnameonly below:
-YOURNAME = firstnameonly
+YOURNAME = Bipin
 
 PROJECT = HPC-serial
 VERSION = v3

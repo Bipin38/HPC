@@ -18,6 +18,8 @@
  *****************************************************************************/
 
 #include "HPCmatrix.h"
+#include <omp.h>
+
 
 
 /***************************************************************************** 
@@ -25,8 +27,6 @@
  * Class specific #include's and global variables
  *
  *****************************************************************************/
-
-#include "HPCmatrix.h"
 
 int  lpcm_debugging = 0;            // Off 0, on anything else
 
@@ -203,8 +203,9 @@ HPCmatrix::HPCmatrix( const HPCmatrix& mc )
 
     // Allocate memory and copy the matrix
     if ( HPCmatrix::allocate() == 0 )
-        for( int i = 0 ; i < NM ; i++ )
-            mmem[i] = mc.mmem[i];
+    {
+        memcpy( mmem, mc.mmem, NM * sizeof(double) );
+    }
     else if ( lpcm_debugging )
         cout << "allocate failed" << endl;
 };
@@ -579,6 +580,7 @@ HPCvector HPCmatrix::get_column( int c )
     // Fill in col
     HPCvector col( mrows );
 
+    #pragma omp parallel for
     for( int i = 0 ; i < mrows ; i++ )
         col.set( i, mm[i][c] );
 
@@ -621,6 +623,7 @@ HPCvector HPCmatrix::get_row( int r )
     // Create row
     HPCvector row( mcols );
 
+    #pragma omp parallel for
     for( int i = 0 ; i < mcols ; i++ )
         row.set( i, mm[r][i] );
 
@@ -659,6 +662,8 @@ void HPCmatrix::set_spd()
     // First, create a random nonpositive matrix
     double     sum;
     HPCmatrix::set_random();
+
+    #pragma omp parallel for
     for( int i = 0 ; i < mrows ; i++ )
     {   for( int j = 0 ; j < mcols ; j++ )
             mm[i][j] = -mm[i][j];
@@ -666,6 +671,7 @@ void HPCmatrix::set_spd()
     }
 
     // Second, make it symmetric and positive definite
+    #pragma omp parallel for private(sum)
     for( int i = 0 ; i < mrows ; i++ )
     {   for( int j = 0 ; j < i ; j++ )
             mm[i][j] = mm[j][i];
@@ -713,6 +719,7 @@ HPCmatrix& HPCmatrix::operator+=( const HPCmatrix& B )
     }
 
     // Fill in the matrix
+    #pragma omp parallel for
     for( int i = 0 ; i < NM ; i++ )
         *mp++ += *mpb++;
 
@@ -756,6 +763,7 @@ HPCmatrix& HPCmatrix::operator-=( const HPCmatrix& B )
     }
 
     // Fill in the matrix
+    #pragma omp parallel for
     for( int i = 0 ; i < NM ; i++ )
         *mp++ -= *mpb++;
 
@@ -800,11 +808,15 @@ HPCvector* HPCmatrix::operator*( HPCvector& x )
     // Compute matrix-vector product
     HPCvector*  y = new HPCvector( mrows );
     double      sum;
+    double* x_data = x.get_data();
 
     for( int i = 0 ; i < mrows ; i++ )
-    {   sum = 0.0;
-        for( int j = 0 ; j < mcols ; j++ )
-            sum += mm[i][j] * x.get( j );
+    {   
+        double sum = 0.0;
+        double* current_row = mm[i]; 
+        for( int j = 0 ; j < mcols ; j++ ) {
+            sum += current_row[j] * x_data[j]; 
+        }
         y->set( i, sum );
     }
 
@@ -854,13 +866,16 @@ HPCmatrix* HPCmatrix::operator*( HPCmatrix& B )
     // Compute matrix-vector product
     HPCmatrix*  C = new HPCmatrix( mrows, B.mcols );
 
-    for( int i = 0; i < mrows; i++ )
-        for( int j = 0; j < mcols; j++ )
-        {   C->set( i, j, 0.0 );
-            for( int k = 0; k < B.mrows; k++ )
-                C->set( i, j, C->get( i, j ) + mm[i][k] * B.mm[k][j] );
+    C->set_constant( 0.0 );
+    #pragma omp parallel for
+    for( int i = 0; i < mrows; i++ ) {
+        for( int k = 0; k < B.mrows; k++ ) {
+            double a_ik = mm[i][k];
+            for( int j = 0; j < B.mcols; j++ ) {
+                C->mm[i][j] += a_ik * B.mm[k][j]; 
+            }
         }
-
+    }
     // All done
     return C;
 };
